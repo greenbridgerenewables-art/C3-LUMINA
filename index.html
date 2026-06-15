@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lumina Block C - Plot Tracker</title>
+<script src="https://www.gstatic.com/firebasejs/10.8.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore-compat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+  :root{
+    --bg:#F4F1EA;
+    --card:#FFFFFF;
+    --border:#E0DCD2;
+    --border-strong:#C9C3B6;
+    --text:#26211A;
+    --text-mute:#8A8377;
+    --accent:#0F6E56;
+    --accent-light:#E1F5EE;
+    --accent-dark:#085041;
+    --amber:#BA7517;
+    --amber-light:#FAEEDA;
+    --red:#A32D2D;
+    --red-light:#FCEBEB;
+    --radius:12px;
+    --radius-sm:8px;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
+    background:var(--bg);
+    color:var(--text);
+    padding-bottom:60px;
+  }
+  header{
+    padding:18px 16px 14px;
+    background:var(--accent-dark);
+    color:#fff;
+    position:sticky;
+    top:0;
+    z-index:10;
+  }
+  header h1{
+    margin:0;
+    font-size:18px;
+    font-weight:600;
+    letter-spacing:0.3px;
+  }
+  header p{
+    margin:4px 0 0;
+    font-size:12px;
+    color:#BFE6D9;
+  }
+  .sync-status{
+    margin-top:8px;
+    font-size:11px;
+    font-weight:600;
+    display:inline-flex;
+    align-items:center;
+    gap:5px;
+    padding:3px 10px;
+    border-radius:20px;
+    background:rgba(255,255,255,0.12);
+    color:#fff;
+  }
+  .sync-status.error{
+    background:var(--red-light);
+    color:var(--red);
+  }
+  .sync-status svg{
+    width:12px;
+    height:12px;
+  }
+  .sync-status.syncing svg{
+    animation:spin 1s linear infinite;
+  }
+  @keyframes spin{
+    from{transform:rotate(0deg);}
+    to{transform:rotate(360deg);}
+  }
+  .summary{
+    display:flex;
+    gap:8px;
+    padding:12px 16px;
+    overflow-x:auto;
+  }
+  .summary .stat{
+    flex:1;
+    min-width:90px;
+    background:var(--card);
+    border:1px solid var(--border);
+    border-radius:var(--radius-sm);
+    padding:10px 12px;
+    text-align:center;
+  }
+  .summary .stat .num{
+    font-size:20px;
+    font-weight:600;
+    color:var(--accent-dark);
+  }
+  .summary .stat .lbl{
+    font-size:11px;
+    color:var(--text-mute);
+    margin-top:2px;
+  }
+  .plot-list{
+    padding:0 12px;
+    display:flex;
+    flex-direction:column;
+    gap:10px;
+  }
+  .plot-card{
+    background:var(--card);
+    border:1px solid var(--border);
+    border-radius:var(--radius);
+    overflow:hidden;
+  }
+  .plot-head{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    padding:14px 14px;
+    cursor:pointer;
+    -webkit-tap-highlight-color:transparent;
+  }
+  .plot-head-left{
+    display:flex;
+    flex-direction:column;
+    gap:2px;
+  }
+  .plot-name{
+    font-size:15px;
+    font-weight:600;
+  }
+  .plot-meta{
+    font-size:12px;
+    color:var(--text-mute);
+  }
+  .plot-head-right{
+    display:flex;
+    align-items:center;
+    gap:10px;
+  }
+  .badge{
+    font-size:11px;
+    font-weight:600;
+    padding:4px 9px;
+    border-radius:20px;
+    white-space:nowrap;
+  }
+  .badge.complete{
+    background:var(--accent-light);
+    color:var(--accent-dark);
+  }
+  .badge.partial{
+    background:var(--amber-light);
+    color:var(--amber);
+  }
+  .badge.empty{
+    background:var(--red-light);
+    color:var(--red);
+  }
+  .chevron{
+    width:18px;
+    height:18px;
+    transition:transform 0.2s ease;
+    color:var(--text-mute);
+  }
+  .plot-card.open .chevron{
+    transform:rotate(180deg);
+  }
+  .plot-body{
+    display:none;
+    padding:4px 14px 16px;
+    border-top:1px solid var(--border);
+  }
+  .plot-card.open .plot-body{
+    display:block;
+  }
+  .field-group{
+    display:flex;
+    flex-direction:column;
+    gap:4px;
+    margin-top:12px;
+  }
+  .field-group label{
+    font-size:12px;
+    font-weight:600;
+    color:var(--text-mute);
+    text-transform:uppercase;
+    letter-spacing:0.4px;
+  }
+  .field-group input,
+  .field-group textarea{
+    font-size:15px;
+    padding:10px 12px;
+    border:1px solid var(--border-strong);
+    border-radius:var(--radius-sm);
+    background:#fff;
+    color:var(--text);
+    font-family:inherit;
+    width:100%;
+  }
+  .field-group input:focus,
+  .field-group textarea:focus{
+    outline:none;
+    border-color:var(--accent);
+    box-shadow:0 0 0 2px var(--accent-light);
+  }
+  .row2{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:10px;
+  }
+  .check-row{
+    display:flex;
+    gap:10px;
+    margin-top:12px;
+  }
+  .check-pill{
+    flex:1;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    gap:6px;
+    padding:11px 8px;
+    border:1px solid var(--border-strong);
+    border-radius:var(--radius-sm);
+    font-size:13px;
+    font-weight:600;
+    color:var(--text-mute);
+    cursor:pointer;
+    -webkit-tap-highlight-color:transparent;
+    transition:background 0.15s, border-color 0.15s, color 0.15s;
+  }
+  .check-pill.checked{
+    background:var(--accent-light);
+    border-color:var(--accent);
+    color:var(--accent-dark);
+  }
+  .check-pill svg{
+    width:16px;
+    height:16px;
+    flex-shrink:0;
+  }
+  .save-line{
+    margin-top:14px;
+    font-size:12px;
+    color:var(--text-mute);
+    display:flex;
+    align-items:center;
+    gap:6px;
+    min-height:16px;
+  }
+  .save-line svg{
+    width:14px;
+    height:14px;
+    color:var(--accent);
+  }
+  .save-line.error{
+    color:var(--red);
+  }
+  .save-line.error svg{
+    color:var(--red);
+  }
+  .footer-note{
+    padding:18px 18px 0;
+    font-size:12px;
+    color:var(--text-mute);
+    text-align:center;
+    line-height:1.5;
+  }
+  .export-btn{
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    gap:8px;
+    margin:14px auto 0;
+    background:var(--accent-dark);
+    color:#fff;
+    border:none;
+    font-size:13px;
+    font-weight:600;
+    padding:11px 22px;
+    border-radius:24px;
+    width:100%;
+    max-width:280px;
+    -webkit-tap-highlight-color:transparent;
+  }
+  .export-btn svg{
+    width:16px;
+    height:16px;
+  }
+  .export-btn:active{
+    opacity:0.85;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Lumina Block C - Plot Tracker</h1>
+  <p>PV install records, DC test results &amp; sign-off</p>
+  <div class="sync-status syncing" id="syncStatus">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/></svg>
+    <span id="syncStatusText">Connecting...</span>
+  </div>
+</header>
+
+<div class="summary">
+  <div class="stat"><div class="num" id="statTotal">0</div><div class="lbl">Plots</div></div>
+  <div class="stat"><div class="num" id="statComplete">0</div><div class="lbl">Complete</div></div>
+  <div class="stat"><div class="num" id="statKwp">0</div><div class="lbl">Total kWp</div></div>
+</div>
+
+<div class="plot-list" id="plotList"></div>
+
+<div class="footer-note">
+  Entries sync automatically to the cloud as you fill them in - shared with the whole team.
+  <button class="export-btn" id="exportBtn" type="button">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="12" y1="18" x2="12" y2="12"></line><polyline points="9 15 12 18 15 15"></polyline></svg>
+    Export PDF
+  </button>
+</div>
+
+<script>
+const PLOTS = [
+  { block:"C3", ref:"Lumina Block C TH301", panels:5, kwp:2.05 },
+  { block:"C3", ref:"Lumina Block C TH302", panels:4, kwp:1.64 },
+  { block:"C3", ref:"Lumina Block C TH303", panels:4, kwp:1.64 },
+  { block:"C3", ref:"Lumina Block C TH304", panels:4, kwp:1.64 },
+  { block:"C3", ref:"Lumina Block C TH305", panels:4, kwp:1.64 },
+  { block:"C3", ref:"Lumina Block C TH306", panels:4, kwp:1.64 },
+  { block:"C3", ref:"Lumina Block C TH307", panels:4, kwp:1.64 },
+  { block:"C3", ref:"Lumina Block C TH308", panels:4, kwp:1.64 },
+  { block:"C3", ref:"Lumina Block C TH309", panels:4, kwp:1.64 },
+  { block:"C3", ref:"Lumina Block C TH310", panels:4, kwp:1.64 },
+  { block:"C3", ref:"Lumina Block C TH311", panels:4, kwp:1.64 },
+  { block:"C3", ref:"Lumina Block C TH312", panels:4, kwp:1.64 }
+];
+
+const FIELDS = [
+  { key:"genMakeModel", label:"Gen meter make / model", type:"text" },
+  { key:"genSerial", label:"Gen meter serial number", type:"text" },
+  { key:"invMakeModel", label:"Inverter make & model", type:"text" },
+  { key:"invSerial", label:"Inverter serial number", type:"text" },
+  { key:"dcVoc", label:"DC results - Voc (V)", type:"text", half:true },
+  { key:"dcIsc", label:"DC results - Isc (A)", type:"text", half:true },
+  { key:"notes", label:"Notes / snags", type:"textarea" }
+];
+
+const CHECKS = [
+  { key:"labels", label:"Labels fitted" },
+  { key:"sld", label:"SLD / shut-down posted" }
+];
+
+const checkIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
+const chevronIcon = `<svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>`;
+const savedIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
+const errorIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>`;
+
+const firebaseConfig = {
+    apiKey: "AIzaSyBdaEo4ciGL8K0pk_etiPeF5gU1M7Rz0jU",
+    authDomain: "greenbridge-os.firebaseapp.com",
+    projectId: "greenbridge-os",
+    storageBucket: "greenbridge-os.firebasestorage.app",
+    messagingSenderId: "401534654082",
+    appId: "1:401534654082:web:1d613f46cdb088eb76069b"
+};
+
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
+const DOC_REF = db.collection("greenbridge").doc("luminaPlotTracker");
+
+let data = {};
+let isReady = false;
+
+function setSyncStatus(state, text){
+  const el = document.getElementById('syncStatus');
+  const txt = document.getElementById('syncStatusText');
+  el.classList.remove('syncing', 'error');
+  if(state === 'syncing') el.classList.add('syncing');
+  if(state === 'error') el.classList.add('error');
+  txt.textContent = text;
+}
+
+function loadData(){
+  setSyncStatus('syncing', 'Connecting...');
+  DOC_REF.get().then((doc) => {
+    if(doc.exists){
+      data = doc.data().plots || {};
+    } else {
+      data = {};
+    }
+    isReady = true;
+    setSyncStatus('', 'Cloud synced');
+    render();
+  }).catch(err => {
+    isReady = true;
+    setSyncStatus('error', 'Offline - changes not saved');
+    render();
+    console.error(err);
+  });
+}
+
+function persist(plotRef){
+  if(!isReady) return;
+  setSyncStatus('syncing', 'Saving...');
+  const saveLine = document.querySelector(`[data-saveline="${plotRef}"]`);
+  DOC_REF.set({ plots: data }, { merge: false }).then(() => {
+    setSyncStatus('', 'Cloud synced');
+    if(saveLine){
+      saveLine.classList.remove('error');
+      const now = new Date();
+      const time = now.toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' });
+      saveLine.innerHTML = savedIcon + ` Synced ${time}`;
+    }
+  }).catch(err => {
+    setSyncStatus('error', 'Sync failed - check connection');
+    if(saveLine){
+      saveLine.classList.add('error');
+      saveLine.innerHTML = errorIcon + ` Not saved - check connection`;
+    }
+    console.error(err);
+  });
+}
+
+function getPlotData(ref){
+  if(!data[ref]) data[ref] = {};
+  return data[ref];
+}
+
+function fieldsFilledCount(ref){
+  const d = getPlotData(ref);
+  let count = 0;
+  FIELDS.forEach(f => { if(d[f.key] && d[f.key].trim() !== "") count++; });
+  CHECKS.forEach(c => { if(d[c.key]) count++; });
+  return count;
+}
+
+function totalFieldCount(){
+  return FIELDS.length + CHECKS.length;
+}
+
+function statusForPlot(ref){
+  const filled = fieldsFilledCount(ref);
+  const total = totalFieldCount();
+  if(filled === 0) return { cls:"empty", text:"Not started" };
+  if(filled === total) return { cls:"complete", text:"Complete" };
+  return { cls:"partial", text:`${filled} of ${total}` };
+}
+
+function render(){
+  const list = document.getElementById('plotList');
+  list.innerHTML = "";
+
+  let completeCount = 0;
+  let totalKwp = 0;
+
+  PLOTS.forEach(plot => {
+    totalKwp += plot.kwp;
+    const status = statusForPlot(plot.ref);
+    if(status.cls === "complete") completeCount++;
+
+    const card = document.createElement('div');
+    card.className = "plot-card";
+    card.dataset.ref = plot.ref;
+
+    const head = document.createElement('div');
+    head.className = "plot-head";
+    head.innerHTML = `
+      <div class="plot-head-left">
+        <div class="plot-name">${plot.ref}</div>
+        <div class="plot-meta">${plot.panels} panels - ${plot.kwp.toFixed(2)} kWp</div>
+      </div>
+      <div class="plot-head-right">
+        <span class="badge ${status.cls}">${status.text}</span>
+        ${chevronIcon}
+      </div>
+    `;
+    head.addEventListener('click', () => {
+      card.classList.toggle('open');
+    });
+
+    const body = document.createElement('div');
+    body.className = "plot-body";
+
+    const d = getPlotData(plot.ref);
+
+    let i = 0;
+    while(i < FIELDS.length){
+      const f = FIELDS[i];
+      if(f.half){
+        const row = document.createElement('div');
+        row.className = "row2";
+        [f, FIELDS[i+1]].forEach(hf => {
+          const grp = makeFieldGroup(hf, plot.ref, d);
+          row.appendChild(grp);
+        });
+        body.appendChild(row);
+        i += 2;
+      } else {
+        const grp = makeFieldGroup(f, plot.ref, d);
+        body.appendChild(grp);
+        i += 1;
+      }
+    }
+
+    const checkRow = document.createElement('div');
+    checkRow.className = "check-row";
+    CHECKS.forEach(c => {
+      const pill = document.createElement('div');
+      pill.className = "check-pill" + (d[c.key] ? " checked" : "");
+      pill.innerHTML = (d[c.key] ? checkIcon : "") + `<span>${c.label}</span>`;
+      pill.addEventListener('click', (e) => {
+        e.stopPropagation();
+        d[c.key] = !d[c.key];
+        pill.classList.toggle('checked', !!d[c.key]);
+        pill.innerHTML = (d[c.key] ? checkIcon : "") + `<span>${c.label}</span>`;
+        persist(plot.ref);
+        refreshHeader(plot.ref);
+        updateSummary();
+      });
+      checkRow.appendChild(pill);
+    });
+    body.appendChild(checkRow);
+
+    const saveLine = document.createElement('div');
+    saveLine.className = "save-line";
+    saveLine.dataset.saveline = plot.ref;
+    if(fieldsFilledCount(plot.ref) > 0){
+      saveLine.innerHTML = savedIcon + " Synced to cloud";
+    }
+    body.appendChild(saveLine);
+
+    card.appendChild(head);
+    card.appendChild(body);
+    list.appendChild(card);
+  });
+
+  document.getElementById('statTotal').textContent = PLOTS.length;
+  document.getElementById('statComplete').textContent = completeCount;
+  document.getElementById('statKwp').textContent = totalKwp.toFixed(2);
+}
+
+function makeFieldGroup(f, ref, d){
+  const grp = document.createElement('div');
+  grp.className = "field-group";
+  const label = document.createElement('label');
+  label.textContent = f.label;
+  grp.appendChild(label);
+
+  let input;
+  if(f.type === "textarea"){
+    input = document.createElement('textarea');
+    input.rows = 2;
+  } else {
+    input = document.createElement('input');
+    input.type = "text";
+  }
+  input.value = d[f.key] || "";
+  input.addEventListener('input', () => {
+    d[f.key] = input.value;
+  });
+  input.addEventListener('blur', () => {
+    persist(ref);
+    refreshHeader(ref);
+    updateSummary();
+  });
+  grp.appendChild(input);
+  return grp;
+}
+
+function refreshHeader(ref){
+  const card = document.querySelector(`.plot-card[data-ref="${ref}"]`);
+  if(!card) return;
+  const status = statusForPlot(ref);
+  const badge = card.querySelector('.badge');
+  badge.className = `badge ${status.cls}`;
+  badge.textContent = status.text;
+}
+
+function updateSummary(){
+  let completeCount = 0;
+  PLOTS.forEach(plot => {
+    if(statusForPlot(plot.ref).cls === "complete") completeCount++;
+  });
+  document.getElementById('statComplete').textContent = completeCount;
+}
+
+loadData();
+
+// Live sync from other devices - poll on focus
+window.addEventListener('focus', () => {
+  if(isReady) loadData();
+});
+
+function exportPDF(){
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const margin = 10;
+  let y = 14;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(14);
+  doc.text('Lumina Block C - Plot Tracker', margin, y);
+  y += 6;
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  const now = new Date();
+  doc.text(`Exported: ${now.toLocaleDateString()} ${now.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}`, margin, y);
+  y += 8;
+
+  const headers = ['Plot ref', 'Panels', 'kWp', 'Gen meter', 'Gen serial', 'Inverter', 'Inv serial', 'Voc (V)', 'Isc (A)', 'Labels', 'SLD', 'Notes'];
+  const colWidths = [38, 14, 12, 30, 24, 30, 24, 16, 16, 14, 18, 40];
+  const rowHeight = 8;
+
+  function drawHeader(){
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+
+    // pass 1: fill all header cells
+    doc.setFillColor(8, 80, 65);
+    let x = margin;
+    headers.forEach((h, i) => {
+      doc.rect(x, y, colWidths[i], rowHeight, 'F');
+      x += colWidths[i];
+    });
+
+    // pass 2: draw header text on top
+    doc.setTextColor(255, 255, 255);
+    x = margin;
+    headers.forEach((h, i) => {
+      doc.text(h, x + 1.5, y + 5.3);
+      x += colWidths[i];
+    });
+
+    y += rowHeight;
+    doc.setTextColor(0, 0, 0);
+    doc.setFont('helvetica', 'normal');
+  }
+
+  drawHeader();
+
+  PLOTS.forEach((plot, idx) => {
+    const d = data[plot.ref] || {};
+
+    // estimate row height based on notes length
+    const notesText = d.notes || '-';
+    const notesLines = doc.splitTextToSize(notesText, colWidths[11] - 2);
+    const thisRowHeight = Math.max(rowHeight, notesLines.length * 3.2 + 2);
+
+    if(y + thisRowHeight > 200){
+      doc.addPage();
+      y = 14;
+      drawHeader();
+    }
+
+    if(idx % 2 === 0){
+      doc.setFillColor(244, 241, 234);
+      doc.rect(margin, y, colWidths.reduce((a,b)=>a+b,0), thisRowHeight, 'F');
+    }
+
+    const values = [
+      plot.ref,
+      String(plot.panels),
+      plot.kwp.toFixed(2),
+      d.genMakeModel || '-',
+      d.genSerial || '-',
+      d.invMakeModel || '-',
+      d.invSerial || '-',
+      d.dcVoc || '-',
+      d.dcIsc || '-',
+      d.labels ? 'Yes' : 'No',
+      d.sld ? 'Yes' : 'No',
+      notesText
+    ];
+
+    doc.setFontSize(7.5);
+    let x = margin;
+    values.forEach((val, i) => {
+      if(i === 11){
+        doc.text(notesLines, x + 1.5, y + 4.5);
+      } else {
+        const cellLines = doc.splitTextToSize(String(val), colWidths[i] - 2);
+        doc.text(cellLines[0] || '', x + 1.5, y + thisRowHeight / 2 + 1.5);
+      }
+      x += colWidths[i];
+    });
+
+    // row borders
+    doc.setDrawColor(224, 220, 210);
+    x = margin;
+    headers.forEach((h, i) => {
+      doc.rect(x, y, colWidths[i], thisRowHeight);
+      x += colWidths[i];
+    });
+
+    y += thisRowHeight;
+  });
+
+  const totalKwp = PLOTS.reduce((sum, p) => sum + p.kwp, 0);
+  const completeCount = PLOTS.filter(p => statusForPlot(p.ref).cls === 'complete').length;
+  y += 4;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.text(`Total: ${PLOTS.length} plots - ${totalKwp.toFixed(2)} kWp - ${completeCount} of ${PLOTS.length} complete`, margin, y);
+
+  doc.save('lumina-block-c-plot-tracker.pdf');
+}
+
+document.getElementById('exportBtn').addEventListener('click', exportPDF);
+</script>
+
+</body>
+</html>
